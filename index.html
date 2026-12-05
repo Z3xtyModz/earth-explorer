@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Earth Explorer</title>
+<link rel="stylesheet" href="cesium/Widgets/widgets.css">
+<script>
+  window.CESIUM_BASE_URL = new URL('./cesium/', location.href).href;
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; color: #e8ecf4;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #cesiumContainer { position: absolute; inset: 0; }
+  .glass { position: absolute; z-index: 5; background: rgba(12, 16, 26, 0.55);
+    -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+  button { font: inherit; color: #e8ecf4; background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, 0.16); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  input[type=text] { font: inherit; color: #fff; background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 8px 10px; outline: none; min-width: 0; }
+  input[type=text]:focus { border-color: #ffd54a; }
+
+  /* search */
+  #search { top: 14px; left: 14px; width: 360px; padding: 4px; }
+  #searchInput { width: 100%; box-sizing: border-box; padding: 10px 14px; background: transparent; border: 0;
+    outline: none; color: #fff; font: inherit; font-size: 15px; }
+  #dropdown { display: none; max-height: 360px; overflow: auto; margin-top: 4px; padding: 4px; border-top: 1px solid rgba(255,255,255,0.08); }
+  .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px;
+    border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .item:hover { background: rgba(255, 255, 255, 0.08); }
+  .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item small { color: #8d98ad; font-size: 12px; white-space: nowrap; }
+  .item.muted { color: #8d98ad; cursor: default; }
+  .item.muted:hover { background: none; }
+
+  /* sidebar */
+  #sidebar { top: 66px; left: 14px; width: 260px; max-height: calc(100% - 300px); display: flex; flex-direction: column; }
+  #sideToggle { border: 0; border-radius: 14px 14px 0 0; background: transparent; display: flex;
+    justify-content: space-between; align-items: center; font-weight: 600; letter-spacing: 0.02em; }
+  #sideToggle:hover { background: rgba(255, 255, 255, 0.06); }
+  #sideList { overflow: auto; padding: 0 6px 6px; }
+  #sidebar.collapsed #sideList { display: none; }
+  #sidebar.collapsed { max-height: none; }
+
+  /* layers panel (imagery toggle + 3D buildings) */
+  #layers { top: 56px; right: 14px; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+  #layers button { font-size: 13px; white-space: nowrap; text-align: left; }
+  #bldStatus { font-size: 12px; color: #c9d2e3; padding: 2px 4px 0; white-space: nowrap; }
+  #landmarksBtn { display: none; position: absolute; z-index: 6; }
+  #credit { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 4;
+    font-size: 11px; color: #8d98ad; white-space: nowrap; pointer-events: none; }
+  #offlineChip { bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 28px);
+    padding: 6px 12px; font-size: 12px; color: #ffd54a; text-align: center; pointer-events: none; }
+
+  /* zoom */
+  #zoom { right: 14px; bottom: 60px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px; }
+  #zoom button { width: 40px; height: 40px; font-size: 20px; padding: 0; line-height: 1; }
+  #svLink { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 40px; padding: 0 12px;
+    font: inherit; font-size: 13px; white-space: nowrap; text-decoration: none; color: #e8ecf4;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; cursor: pointer; }
+  #svLink:hover { background: rgba(255, 255, 255, 0.16); }
+  #svLink.dim { opacity: 0.5; }
+  #svLink svg { flex: none; color: #ffd54a; }
+  #toast { top: 72px; left: 50%; transform: translateX(-50%); z-index: 7; width: max-content; max-width: calc(100% - 28px);
+    padding: 8px 14px; font-size: 13px; color: #ffd54a; text-align: center; pointer-events: none; }
+
+  /* hud */
+  #hud { left: 14px; bottom: 14px; padding: 8px 12px; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px; color: #c9d2e3; white-space: nowrap; }
+
+  /* mobile (phones and narrow tablets) */
+  @media (max-width: 700px) {
+    #cesiumContainer { touch-action: none; }
+    #search { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
+      right: calc(8px + env(safe-area-inset-right)); width: auto; }
+    #searchInput { min-height: 44px; box-sizing: border-box; }
+    .item { min-height: 44px; }
+    #layers { top: calc(64px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
+    #layers button { min-height: 40px; }
+    #sidebar { display: none; top: auto; bottom: 0; left: env(safe-area-inset-left); right: env(safe-area-inset-right);
+      width: auto; max-height: 45vh; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    #sidebar.sheet-open { display: flex; }
+    #sidebar.sheet-open #sideList { padding-bottom: 56px; }
+    #landmarksBtn { display: block; left: calc(8px + env(safe-area-inset-left));
+      bottom: calc(8px + env(safe-area-inset-bottom)); min-height: 44px; padding: 8px 16px; background: rgba(12, 16, 26, 0.8); }
+    #zoom { top: 50%; bottom: auto; right: calc(8px + env(safe-area-inset-right)); transform: translateY(-50%); padding: 8px; }
+    #zoom button { width: 48px; height: 48px; font-size: 24px; }
+    #svLink { min-height: 48px; font-size: 14px; padding: 0 14px; }
+    #hud { left: calc(8px + env(safe-area-inset-left)); bottom: calc(60px + env(safe-area-inset-bottom));
+      font-size: 10px; padding: 6px 8px; }
+    #credit { bottom: calc(2px + env(safe-area-inset-bottom)); font-size: 9px; }
+  }
+</style>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+
+<div id="search" class="glass">
+  <input id="searchInput" type="text" placeholder="Search landmarks or places ( / )" autocomplete="off" spellcheck="false">
+  <div id="dropdown"></div>
+</div>
+
+<div id="sidebar" class="glass">
+  <button id="sideToggle" type="button">Landmarks <span>&#9662;</span></button>
+  <div id="sideList"></div>
+</div>
+
+<div id="layers" class="glass" style="display:none">
+  <button id="styleBtn" type="button" title="Satellite / Streets">Map: Satellite</button>
+  <button id="bldBtn" type="button" title="Show or hide 3D buildings">3D Buildings: On</button>
+  <div id="bldStatus" hidden></div>
+</div>
+
+<div id="zoom" class="glass">
+  <a id="svLink" href="https://www.google.com/maps" target="_blank" rel="noopener" title="Open Street View at the centre of the view">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7z"/><circle cx="12" cy="8.5" r="2.2" fill="#0c101a"/><path fill="#0c101a" d="M8.8 15.5a3.2 3.2 0 0 1 6.4 0z"/></svg>
+    <span>Street View</span>
+  </a>
+  <button id="zoomIn" type="button" title="Zoom in">+</button>
+  <button id="zoomOut" type="button" title="Zoom out">&minus;</button>
+</div>
+
+<div id="hud" class="glass">LAT --  LON --  ALT --</div>
+
+<button id="landmarksBtn" type="button">Landmarks</button>
+<div id="credit">Buildings © OpenStreetMap contributors</div>
+<div id="offlineChip" class="glass" hidden></div>
+<div id="toast" class="glass" hidden></div>
+
+<script src="cesium/Cesium.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // Visible, centred error message (text only, never HTML).
+  function showFatal(msg) {
+    var box = document.createElement('div');
+    box.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#ff8a80';
+    box.textContent = msg;
+    document.body.appendChild(box);
+  }
+  function norm(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  var online = false; // set by detectOnline() at the end of this script
+
+  if (typeof Cesium === 'undefined') {
+    showFatal('CesiumJS failed to load from ./cesium/. Keep the cesium folder beside index.html.');
+    return;
+  }
+
+  var LANDMARKS = [
+    { name: "Eiffel Tower", country: "France", lat: 48.8584, lon: 2.2945, desc: "Wrought-iron lattice tower on the Champ de Mars, completed in 1889." },
+    { name: "Statue of Liberty", country: "United States", lat: 40.6892, lon: -74.0445, desc: "Copper statue on Liberty Island in New York Harbor, a gift from France." },
+    { name: "Great Wall (Badaling)", country: "China", lat: 40.3599, lon: 116.0167, desc: "A restored section of the Great Wall north of Beijing." },
+    { name: "Taj Mahal", country: "India", lat: 27.1751, lon: 78.0421, desc: "White marble mausoleum in Agra built by Shah Jahan in the 17th century." },
+    { name: "Colosseum", country: "Italy", lat: 41.8902, lon: 12.4922, desc: "Ancient Roman amphitheatre in the centre of Rome." },
+    { name: "Christ the Redeemer", country: "Brazil", lat: -22.9519, lon: -43.2105, desc: "Art Deco statue of Jesus overlooking Rio de Janeiro from Corcovado mountain." },
+    { name: "Machu Picchu", country: "Peru", lat: -13.1631, lon: -72.5450, desc: "15th-century Inca citadel high in the Andes." },
+    { name: "Giza Pyramids", country: "Egypt", lat: 29.9792, lon: 31.1342, desc: "Ancient pyramid complex on the Giza plateau near Cairo." },
+    { name: "Sydney Opera House", country: "Australia", lat: -33.8568, lon: 151.2153, desc: "Sail-shaped performing arts centre on Sydney Harbour." },
+    { name: "Big Ben", country: "United Kingdom", lat: 51.5007, lon: -0.1246, desc: "Clock tower at the north end of the Palace of Westminster in London." },
+    { name: "Burj Khalifa", country: "UAE", lat: 25.1972, lon: 55.2744, desc: "The tallest building in the world, in Dubai." },
+    { name: "Mount Everest", country: "Nepal / China", lat: 27.9881, lon: 86.9250, desc: "Earth's highest mountain above sea level, on the Nepal-China border." },
+    { name: "Golden Gate Bridge", country: "United States", lat: 37.8199, lon: -122.4783, desc: "Suspension bridge spanning the strait between San Francisco Bay and the Pacific." },
+    { name: "Petra", country: "Jordan", lat: 30.3285, lon: 35.4444, desc: "Rock-cut city of the Nabataeans carved into red sandstone cliffs." },
+    { name: "Angkor Wat", country: "Cambodia", lat: 13.4125, lon: 103.8670, desc: "Largest religious monument in the world, a Khmer temple complex." },
+    { name: "Chichen Itza", country: "Mexico", lat: 20.6843, lon: -88.5678, desc: "Maya city dominated by the step pyramid known as El Castillo." },
+    { name: "Stonehenge", country: "United Kingdom", lat: 51.1789, lon: -1.8262, desc: "Prehistoric stone circle on Salisbury Plain." },
+    { name: "Mount Fuji", country: "Japan", lat: 35.3606, lon: 138.7274, desc: "Japan's highest peak and an active volcano west of Tokyo." },
+    { name: "Kremlin", country: "Russia", lat: 55.7520, lon: 37.6175, desc: "Fortified complex in the heart of Moscow, home to government buildings." },
+    { name: "Sagrada Familia", country: "Spain", lat: 41.4036, lon: 2.1744, desc: "Gaudi's unfinished basilica in Barcelona." },
+    { name: "Acropolis of Athens", country: "Greece", lat: 37.9715, lon: 23.7257, desc: "Citadel above Athens crowned by the Parthenon." },
+    { name: "Niagara Falls", country: "Canada", lat: 43.0796, lon: -79.0849, desc: "Waterfalls on the Niagara River on the Canada-United States border." },
+    { name: "Grand Canyon", country: "United States", lat: 36.1069, lon: -112.1129, desc: "Steep canyon carved by the Colorado River in Arizona." },
+    { name: "Times Square", country: "United States", lat: 40.7580, lon: -73.9855, desc: "Busy commercial intersection in Midtown Manhattan." },
+    { name: "Hollywood Sign", country: "United States", lat: 34.1341, lon: -118.3215, desc: "Landmark sign on Mount Lee in the Hollywood Hills of Los Angeles." },
+    { name: "CN Tower", country: "Canada", lat: 43.6426, lon: -79.3871, desc: "Communications tower in downtown Toronto." },
+    { name: "Renaissance Center", country: "United States", lat: 42.3292, lon: -83.0401, desc: "Cluster of skyscrapers on the Detroit riverfront." },
+    { name: "Leaning Tower of Pisa", country: "Italy", lat: 43.7230, lon: 10.3966, desc: "Freestanding bell tower that leans due to soft ground." },
+    { name: "Notre-Dame de Paris", country: "France", lat: 48.8530, lon: 2.3499, desc: "Medieval Gothic cathedral on the Ile de la Cite." },
+    { name: "Neuschwanstein Castle", country: "Germany", lat: 47.5576, lon: 10.7498, desc: "19th-century romantic castle in the Bavarian Alps." },
+    { name: "Brandenburg Gate", country: "Germany", lat: 52.5163, lon: 13.3777, desc: "Neoclassical city gate and symbol of Berlin." },
+    { name: "Forbidden City", country: "China", lat: 39.9163, lon: 116.3972, desc: "Imperial palace complex at the centre of Beijing." },
+    { name: "Potala Palace", country: "China", lat: 29.6575, lon: 91.1172, desc: "Former residence of the Dalai Lama on a hill in Lhasa, Tibet." },
+    { name: "Borobudur", country: "Indonesia", lat: -7.6079, lon: 110.2038, desc: "Ninth-century Buddhist temple built in terraces on Java." },
+    { name: "Uluru", country: "Australia", lat: -25.3444, lon: 131.0369, desc: "Massive sandstone monolith in the Australian outback." },
+    { name: "Victoria Falls", country: "Zambia / Zimbabwe", lat: -17.9243, lon: 25.8572, desc: "Large waterfall on the Zambezi River." },
+    { name: "Table Mountain", country: "South Africa", lat: -33.9628, lon: 18.4098, desc: "Flat-topped mountain overlooking Cape Town." },
+    { name: "Mount Kilimanjaro", country: "Tanzania", lat: -3.0674, lon: 37.3556, desc: "Africa's highest mountain, a dormant volcano." },
+    { name: "Hagia Sophia", country: "Turkey", lat: 41.0086, lon: 28.9802, desc: "Byzantine cathedral turned mosque turned museum in Istanbul." },
+    { name: "Alhambra", country: "Spain", lat: 37.1761, lon: -3.5881, desc: "Moorish palace and fortress complex in Granada." },
+    { name: "Edinburgh Castle", country: "United Kingdom", lat: 55.9486, lon: -3.1999, desc: "Castle on top of an extinct volcanic rock in Scotland's capital." },
+    { name: "Mont Saint-Michel", country: "France", lat: 48.6361, lon: -1.5115, desc: "Island abbey off the Normandy coast, surrounded by tides." },
+    { name: "St. Basil's Cathedral", country: "Russia", lat: 55.7525, lon: 37.6231, desc: "Colourful onion-domed church on Red Square in Moscow." },
+    { name: "Mount Rushmore", country: "United States", lat: 43.8791, lon: -103.4591, desc: "Carved granite faces of four US presidents in the Black Hills." },
+    { name: "Space Needle", country: "United States", lat: 47.6205, lon: -122.3493, desc: "Observation tower built for the 1962 World's Fair in Seattle." },
+    { name: "Empire State Building", country: "United States", lat: 40.7484, lon: -73.9857, desc: "Art Deco skyscraper in Midtown Manhattan completed in 1931." },
+    { name: "Alcatraz Island", country: "United States", lat: 37.8267, lon: -122.4230, desc: "Former federal prison on an island in San Francisco Bay." },
+    { name: "Tokyo Tower", country: "Japan", lat: 35.6586, lon: 139.7454, desc: "Red-and-white lattice broadcast tower in Minato, Tokyo." },
+    { name: "Marina Bay Sands", country: "Singapore", lat: 1.2834, lon: 103.8607, desc: "Hotel resort with a rooftop skypark across three towers." },
+    { name: "Petronas Towers", country: "Malaysia", lat: 3.1579, lon: 101.7116, desc: "Twin skyscrapers in Kuala Lumpur linked by a skybridge." },
+    { name: "Sheikh Zayed Grand Mosque", country: "UAE", lat: 24.4128, lon: 54.4749, desc: "Large white mosque with many domes in Abu Dhabi." },
+    { name: "Gyeongbokgung Palace", country: "South Korea", lat: 37.5796, lon: 126.9770, desc: "Royal palace of the Joseon dynasty in Seoul." },
+    { name: "Moai of Easter Island", country: "Chile", lat: -27.1127, lon: -109.3497, desc: "Monumental statues carved by the Rapa Nui people." },
+    { name: "Sacre-Coeur", country: "France", lat: 48.8867, lon: 2.3431, desc: "Basilica crowning the Montmartre hill in Paris." },
+    { name: "Atomium", country: "Belgium", lat: 50.8950, lon: 4.3415, desc: "Stainless steel model of an iron crystal cell built for Expo 58 in Brussels." },
+    { name: "Little Mermaid", country: "Denmark", lat: 55.6929, lon: 12.5993, desc: "Bronze statue on a rock in Copenhagen harbour." },
+    { name: "Sydney Harbour Bridge", country: "Australia", lat: -33.8523, lon: 151.2108, desc: "Steel arch bridge across Sydney Harbour." },
+    { name: "Western Wall", country: "Israel", lat: 31.7767, lon: 35.2345, desc: "Remnant of the retaining wall of the Second Temple in Jerusalem." },
+    { name: "Dome of the Rock", country: "Israel", lat: 31.7781, lon: 35.2354, desc: "Gold-domed Islamic shrine on the Temple Mount in Jerusalem." },
+    { name: "Pantheon", country: "Italy", lat: 41.8986, lon: 12.4769, desc: "Ancient Roman temple with a huge concrete dome in Rome." },
+    { name: "Trevi Fountain", country: "Italy", lat: 41.9009, lon: 12.4833, desc: "Baroque fountain in the centre of Rome." },
+    { name: "Hoover Dam", country: "United States", lat: 36.0161, lon: -114.7377, desc: "Concrete arch-gravity dam on the Colorado River at the Nevada-Arizona border." },
+    { name: "Old Faithful", country: "United States", lat: 44.4605, lon: -110.8281, desc: "Reliable geyser in Yellowstone National Park." },
+    { name: "Dubrovnik Old Town", country: "Croatia", lat: 42.6507, lon: 18.0944, desc: "Walled medieval city on the Adriatic coast." },
+    { name: "Charles Bridge", country: "Czech Republic", lat: 50.0865, lon: 14.4114, desc: "Gothic stone bridge with statues across the Vltava in Prague." },
+    { name: "Blue Mosque", country: "Turkey", lat: 41.0054, lon: 28.9768, desc: "Ottoman mosque with six minarets in Istanbul, also called Sultan Ahmed." }
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var GOLD = Cesium.Color.fromCssColorString('#FFD54A');
+  var clamp = function (v, lo, hi) { return Math.min(hi, Math.max(lo, v)); };
+
+  // Viewer. The base layer is the local Blue Marble image: no Cesium Ion, no CDN. Failures are shown on screen.
+  var viewer;
+  try {
+    viewer = new Cesium.Viewer('cesiumContainer', {
+      baseLayerPicker: false,
+      geocoder: false,
+      timeline: false,
+      animation: false,
+      homeButton: true,
+      sceneModePicker: false,
+      navigationHelpButton: false,
+      infoBox: true,
+      selectionIndicator: true,
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      baseLayer: Cesium.ImageryLayer.fromProviderAsync(
+        Cesium.SingleTileImageryProvider.fromUrl('img/earth.jpg', {
+          rectangle: Cesium.Rectangle.fromDegrees(-180, -90, 180, 90)
+        })
+      )
+    });
+  } catch (err) {
+    console.error('Viewer failed to start', err);
+    showFatal('Earth view could not start: ' + (err && err.message ? err.message : String(err)) +
+      '. This browser may not support WebGL.');
+    return;
+  }
+  viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#1b3a5c'); // globe never invisible
+
+  var scene = viewer.scene;
+  scene.globe.enableLighting = true;
+  scene.globe.showGroundAtmosphere = true;
+  scene.skyAtmosphere.show = true;
+
+  // Mobile: cap render resolution for performance and shrink the Cesium credit.
+  var isMobile = function () { return window.matchMedia('(max-width: 700px)').matches; };
+  if (isMobile()) {
+    viewer.resolutionScale = Math.min(window.devicePixelRatio, 1.5);
+    viewer.cesiumWidget.creditContainer.style.fontSize = '9px';
+  }
+
+  // Live imagery above the base image: Esri satellite and OSM streets. Added only when detectOnline()
+  // succeeds (see the end of this script). Shown only when the camera is closer than 2,000 km;
+  // the Satellite / Streets button chooses which one.
+  var satelliteMode = true;
+  var esriLayer = null, osmLayer = null;
+  function updateImagery() {
+    if (!esriLayer || !osmLayer) return;
+    var near = viewer.camera.positionCartographic.height < 2000000;
+    esriLayer.show = near && satelliteMode;
+    osmLayer.show = near && !satelliteMode;
+  }
+  function addLiveImagery() {
+    esriLayer = viewer.imageryLayers.addImageryProvider(
+      new Cesium.UrlTemplateImageryProvider({
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        maximumLevel: 19,
+        credit: 'Esri, Maxar, Earthstar Geographics'
+      })
+    );
+    osmLayer = viewer.imageryLayers.addImageryProvider(
+      new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' })
+    );
+    updateImagery();
+  }
+  viewer.camera.percentageChanged = 0.1;
+  viewer.camera.changed.addEventListener(updateImagery);
+
+  var styleBtn = $('styleBtn');
+  styleBtn.addEventListener('click', function () {
+    satelliteMode = !satelliteMode;
+    styleBtn.textContent = 'Map: ' + (satelliteMode ? 'Satellite' : 'Streets');
+    updateImagery();
+  });
+
+  // Landmark entities.
+  LANDMARKS.forEach(function (lm) {
+    viewer.entities.add({
+      name: lm.name,
+      position: Cesium.Cartesian3.fromDegrees(lm.lon, lm.lat),
+      description: '<p><strong>' + escapeHtml(lm.name) + '</strong> (' + escapeHtml(lm.country) + ')</p><p>' + escapeHtml(lm.desc) + '</p>' +
+        '<p><a href="' + streetViewUrl(lm.lat, lm.lon, 0) + '" target="_blank" rel="noopener">Open Street View here</a></p>',
+      point: {
+        pixelSize: 8,
+        color: GOLD,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      },
+      label: {
+        text: lm.name,
+        font: '13px system-ui, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        pixelOffset: new Cesium.Cartesian2(0, -12),
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3000000),
+        scaleByDistance: new Cesium.NearFarScalar(1.0e4, 1.0, 3.0e6, 0.4)
+      }
+    });
+  });
+
+  function flyTo(lon, lat, height, pitchDeg) {
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
+      orientation: {
+        heading: 0.0,
+        pitch: Cesium.Math.toRadians(pitchDeg === undefined ? -35 : pitchDeg),
+        roll: 0.0
+      },
+      duration: 2.5,
+      complete: function () { svFlying = false; },
+      cancel: function () { svFlying = false; svFocus = null; updateStreetView(); }
+    });
+    // Set after flyTo() so that a cancelled previous flight cannot clear the new target.
+    svFocus = { lat: lat, lon: lon };
+    svFlying = true;
+    updateStreetView();
+  }
+  function flyToLandmark(lm) { flyTo(lm.lon, lm.lat, 1500); }
+  function flyToPlace(r) {
+    var lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+    var height = 1500;
+    if (Array.isArray(r.boundingbox) && r.boundingbox.length === 4) {
+      var b = r.boundingbox.map(parseFloat); // south, north, west, east
+      var latSpan = Math.abs(b[1] - b[0]) * 111320;
+      var lonSpan = Math.abs(b[3] - b[2]) * 111320 * Math.cos(lat * Math.PI / 180);
+      height = clamp(Math.max(latSpan, lonSpan) * 1.5, 800, 2000000);
+    }
+    flyTo(lon, lat, height);
+  }
+
+  // Street View: a plain link (target _blank, so it opens outside the page). It points at the screen centre,
+  // or at the last landmark, city or place picked until the user moves the camera.
+  var svLink = $('svLink');
+  var svFocus = null, svFlying = false;
+  var SV_MAX_HEIGHT = 20000;
+  function streetViewUrl(lat, lon, heading) {
+    return 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat.toFixed(6) + ',' + lon.toFixed(6) +
+      '&heading=' + heading.toFixed(0);
+  }
+  function updateStreetView() {
+    var cam = viewer.camera;
+    var height = cam.positionCartographic.height;
+    var lat, lon;
+    if (svFocus) {
+      lat = svFocus.lat;
+      lon = svFocus.lon;
+    } else {
+      var canvas = scene.canvas;
+      var hit = cam.pickEllipsoid(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+      var c = hit ? Cesium.Cartographic.fromCartesian(hit) : cam.positionCartographic;
+      lat = Cesium.Math.toDegrees(c.latitude);
+      lon = Cesium.Math.toDegrees(c.longitude);
+    }
+    svLink.href = streetViewUrl(lat, lon, Cesium.Math.toDegrees(cam.heading));
+    var far = height > SV_MAX_HEIGHT;
+    svLink.classList.toggle('dim', far);
+    svLink.title = far ? 'Zoom in closer for Street View' : 'Open Street View at the centre of the view';
+  }
+  // A user-driven move (not a flight) returns the link to the screen centre.
+  viewer.camera.moveStart.addEventListener(function () {
+    if (!svFlying) svFocus = null;
+  });
+
+  // Offline toast: shown once each time the camera drops below 30,000 m with live imagery unavailable.
+  var toastEl = $('toast'), toastTimer = null, offlineToastShown = false, onlineKnown = false;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 5000);
+  }
+  function checkOfflineDetail() {
+    if (!onlineKnown || online) return;
+    if (viewer.camera.positionCartographic.height >= 30000) { offlineToastShown = false; return; }
+    if (!offlineToastShown) {
+      offlineToastShown = true;
+      showToast('Max offline detail reached — street-level imagery needs the page hosted outside the preview');
+    }
+  }
+  viewer.camera.changed.addEventListener(function () { updateStreetView(); checkOfflineDetail(); });
+  viewer.camera.moveEnd.addEventListener(updateStreetView);
+  updateStreetView();
+
+  // 3D buildings from OpenStreetMap via the Overpass API (no key needed).
+  // Loaded when the camera is below 2,500 m; hidden above 4,000 m.
+  var BLD_LOAD_BELOW = 2500, BLD_HIDE_ABOVE = 4000, BLD_CAP = 3000;
+  var OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+  var buildingsDS = new Cesium.CustomDataSource('buildings');
+  viewer.dataSources.add(buildingsDS);
+  var buildingsOn = true, lastBld = null, bldSeq = 0, bldTimer = null;
+  var bldBtn = $('bldBtn'), bldStatus = $('bldStatus');
+
+  function setBldStatus(msg) {
+    bldStatus.textContent = msg || '';
+    bldStatus.hidden = !msg;
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  // Centre of the screen picked on the globe; falls back to the camera position.
+  function viewCentre() {
+    var canvas = scene.canvas;
+    var ray = viewer.camera.getPickRay(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+    var hit = ray && scene.globe.pick(ray, scene);
+    var c = hit ? Cesium.Cartographic.fromCartesian(hit) : viewer.camera.positionCartographic;
+    return { lat: Cesium.Math.toDegrees(c.latitude), lon: Cesium.Math.toDegrees(c.longitude) };
+  }
+  function buildingDescription(tags) {
+    var rows = Object.keys(tags).map(function (k) {
+      return '<tr><td>' + escapeHtml(k) + '</td><td>' + escapeHtml(tags[k]) + '</td></tr>';
+    }).join('');
+    return rows ? '<table>' + rows + '</table>' : '';
+  }
+  async function loadBuildings(centre) {
+    var seq = ++bldSeq;
+    var d = 0.006;
+    var query = '[out:json][timeout:25];(way["building"](' +
+      (centre.lat - d) + ',' + (centre.lon - d) + ',' + (centre.lat + d) + ',' + (centre.lon + d) + '););out geom;';
+    setBldStatus('Loading buildings…');
+    try {
+      var res = await fetch(OVERPASS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(query)
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var json = await res.json();
+      if (seq !== bldSeq) return; // a newer request has superseded this one
+      buildingsDS.entities.removeAll();
+      var count = 0;
+      (json.elements || []).forEach(function (way) {
+        if (count >= BLD_CAP || way.type !== 'way' || !Array.isArray(way.geometry) || way.geometry.length < 3) return;
+        var coords = [];
+        way.geometry.forEach(function (p) { coords.push(p.lon, p.lat); });
+        var tags = way.tags || {};
+        var height = parseFloat(tags.height) || (parseFloat(tags['building:levels']) || 2) * 3.2;
+        buildingsDS.entities.add({
+          name: tags.name || 'Building',
+          description: buildingDescription(tags),
+          polygon: {
+            hierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(coords)),
+            extrudedHeight: height,
+            height: 0,
+            material: Cesium.Color.fromCssColorString('#d9d4c7').withAlpha(0.95),
+            outline: false
+          }
+        });
+        count++;
+      });
+      setBldStatus(count + ' buildings');
+    } catch (err) {
+      if (seq !== bldSeq) return;
+      console.warn('Overpass request failed', err);
+      setBldStatus('Building data unavailable');
+    }
+  }
+  function maybeLoadBuildings() {
+    if (!online || !buildingsOn || viewer.camera.positionCartographic.height >= BLD_LOAD_BELOW) return;
+    var c = viewCentre();
+    if (lastBld && Math.max(Math.abs(c.lat - lastBld.lat), Math.abs(c.lon - lastBld.lon)) <= 0.004) return;
+    lastBld = c;
+    loadBuildings(c);
+  }
+  function scheduleBuildings() {
+    clearTimeout(bldTimer);
+    bldTimer = setTimeout(maybeLoadBuildings, 800);
+  }
+  function updateBuildingVisibility() {
+    buildingsDS.show = buildingsOn && viewer.camera.positionCartographic.height <= BLD_HIDE_ABOVE;
+  }
+  bldBtn.addEventListener('click', function () {
+    buildingsOn = !buildingsOn;
+    bldBtn.textContent = '3D Buildings: ' + (buildingsOn ? 'On' : 'Off');
+    clearTimeout(bldTimer);
+    bldSeq++; // drop any in-flight request
+    lastBld = null;
+    setBldStatus('');
+    updateBuildingVisibility();
+    if (buildingsOn) scheduleBuildings();
+  });
+  viewer.camera.moveEnd.addEventListener(scheduleBuildings);
+  viewer.camera.changed.addEventListener(updateBuildingVisibility);
+  updateBuildingVisibility();
+
+  // Search.
+  var searchInput = $('searchInput'), dropdown = $('dropdown'), searchBox = $('search');
+
+  function hideDropdown() { dropdown.style.display = 'none'; }
+  function showDropdown() { dropdown.style.display = 'block'; }
+  function addRow(title, hint, onPick, muted) {
+    var row = document.createElement('div');
+    row.className = 'item' + (muted ? ' muted' : '');
+    var t = document.createElement('span');
+    t.textContent = title;
+    row.appendChild(t);
+    if (hint) {
+      var h = document.createElement('small');
+      h.textContent = hint;
+      row.appendChild(h);
+    }
+    if (onPick) row.addEventListener('click', onPick);
+    dropdown.appendChild(row);
+  }
+  // Cities: lazy-loaded from data/cities.json on first focus or typing. Rows are [name, countryCode, lat, lon].
+  var CITY_LIMIT = 20; // total result rows (landmarks + cities)
+  var cities = [], cityNames = [], citiesReady = false, citiesPromise = null;
+  function ensureCities() {
+    if (!citiesPromise) {
+      citiesPromise = fetch('data/cities.json')
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (list) {
+          cities = list;
+          cityNames = list.map(function (c) { return norm(c[0]); }); // normalised once, not per keystroke
+        })
+        .catch(function (err) {
+          console.warn('cities.json failed to load', err);
+        })
+        .then(function () { citiesReady = true; });
+    }
+    return citiesPromise;
+  }
+  // Indices of matching cities: names starting with the query first, then names containing it.
+  function findCities(raw, limit) {
+    var s = norm(raw.trim());
+    if (!s || limit <= 0 || !cityNames.length) return [];
+    var starts = [], contains = [];
+    for (var i = 0; i < cityNames.length && starts.length < limit; i++) {
+      var at = cityNames[i].indexOf(s);
+      if (at === 0) starts.push(i);
+      else if (at > 0 && contains.length < limit) contains.push(i);
+    }
+    return starts.concat(contains).slice(0, limit);
+  }
+  function renderLandmarkResults(q) {
+    dropdown.textContent = '';
+    var s = q.trim().toLowerCase();
+    if (!s) { hideDropdown(); return; }
+    var lmHits = LANDMARKS.filter(function (lm) {
+      return lm.name.toLowerCase().indexOf(s) !== -1 || lm.country.toLowerCase().indexOf(s) !== -1;
+    }).slice(0, 8);
+    lmHits.forEach(function (lm) {
+      addRow(lm.name, lm.country, function () { hideDropdown(); flyToLandmark(lm); });
+    });
+    if (!citiesReady) {
+      addRow('Loading places…', '', null, true);
+      ensureCities().then(function () {
+        if (document.activeElement === searchInput) renderLandmarkResults(searchInput.value);
+      });
+    } else {
+      findCities(q, CITY_LIMIT - lmHits.length).forEach(function (idx) {
+        var c = cities[idx];
+        addRow(c[0] + ', ' + c[1], '', function () { hideDropdown(); flyTo(c[3], c[2], 25000); });
+      });
+    }
+    if (online) addRow('Search places for "' + q.trim() + '"', 'Enter', function () { searchPlaces(q.trim()); });
+    showDropdown();
+  }
+  async function searchPlaces(q) {
+    dropdown.textContent = '';
+    if (!online) { addRow('Place search unavailable offline', '', null, true); showDropdown(); return; }
+    addRow('Searching places...', '', null, true);
+    showDropdown();
+    try {
+      var res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var results = await res.json();
+      dropdown.textContent = '';
+      if (!results.length) { addRow('No places found', '', null, true); return; }
+      results.forEach(function (r) {
+        addRow(r.display_name, r.type || '', function () { hideDropdown(); flyToPlace(r); });
+      });
+    } catch (err) {
+      console.warn('Nominatim request failed', err);
+      dropdown.textContent = '';
+      addRow('geocoder unavailable', '', null, true);
+    }
+  }
+
+  searchInput.addEventListener('input', function () { renderLandmarkResults(searchInput.value); });
+  searchInput.addEventListener('focus', function () {
+    ensureCities();
+    if (searchInput.value.trim()) renderLandmarkResults(searchInput.value);
+  });
+  searchInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var q = searchInput.value.trim();
+      if (q) searchPlaces(q);
+    } else if (e.key === 'Escape') {
+      hideDropdown();
+      searchInput.blur();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    e.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+  });
+  document.addEventListener('mousedown', function (e) {
+    if (!searchBox.contains(e.target)) hideDropdown();
+  });
+
+  // Sidebar.
+  var sideList = $('sideList');
+  LANDMARKS.forEach(function (lm) {
+    var row = document.createElement('div');
+    row.className = 'item';
+    var n = document.createElement('span');
+    n.textContent = lm.name;
+    var c = document.createElement('small');
+    c.textContent = lm.country;
+    row.appendChild(n);
+    row.appendChild(c);
+    row.addEventListener('click', function () { if (isMobile()) setSheet(false); flyToLandmark(lm); });
+    sideList.appendChild(row);
+  });
+  $('sideToggle').addEventListener('click', function () {
+    $('sidebar').classList.toggle('collapsed');
+  });
+  // Mobile: the landmark list is a bottom sheet opened by the floating button.
+  var sidebar = $('sidebar'), landmarksBtn = $('landmarksBtn');
+  function setSheet(open) {
+    sidebar.classList.toggle('sheet-open', open);
+    landmarksBtn.textContent = open ? 'Close' : 'Landmarks';
+  }
+  landmarksBtn.addEventListener('click', function () {
+    setSheet(!sidebar.classList.contains('sheet-open'));
+  });
+
+  // Zoom buttons.
+  $('zoomIn').addEventListener('click', function () {
+    viewer.camera.zoomIn(viewer.camera.positionCartographic.height * 0.5);
+  });
+  $('zoomOut').addEventListener('click', function () {
+    viewer.camera.zoomOut(viewer.camera.positionCartographic.height * 0.5);
+  });
+
+  // HUD.
+  var hud = $('hud');
+  function updateHud() {
+    var c = viewer.camera.positionCartographic;
+    if (!c) return;
+    hud.textContent = 'LAT ' + Cesium.Math.toDegrees(c.latitude).toFixed(4) +
+      '   LON ' + Cesium.Math.toDegrees(c.longitude).toFixed(4) +
+      '   ALT ' + Math.round(c.height).toLocaleString() + ' m';
+  }
+  setInterval(updateHud, 150);
+  updateHud();
+
+  // Live sources (Esri/OSM imagery, Overpass buildings, Nominatim) are optional. The globe above is
+  // already showing; detection only decides whether the live layers are added.
+  var layersEl = $('layers'), offlineChip = $('offlineChip');
+  function setOnline(ok) {
+    online = ok;
+    onlineKnown = true;
+    if (ok) {
+      addLiveImagery();
+      layersEl.style.display = '';
+    } else {
+      offlineChip.textContent = 'Offline mode: live map detail needs the page opened outside the preview';
+      offlineChip.hidden = false;
+    }
+  }
+  function detectOnline() {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 4000);
+    return fetch('https://overpass-api.de/api/status', { mode: 'cors', signal: ctrl.signal })
+      .then(function (res) { return res.ok; })
+      .catch(function () { return false; })
+      .then(function (ok) { clearTimeout(timer); return ok; });
+  }
+  detectOnline().then(setOnline);
+})();
+</script>
+</body>
+</html>
