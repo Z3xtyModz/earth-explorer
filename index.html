@@ -702,12 +702,15 @@
     }
   }
   function detectOnline() {
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, 4000);
-    return fetch('https://overpass-api.de/api/status', { mode: 'cors', signal: ctrl.signal })
-      .then(function (res) { return res.ok; })
-      .catch(function () { return false; })
-      .then(function (ok) { clearTimeout(timer); return ok; });
+    // Probe with one Esri tile image: image loads need no CORS, and the
+    // claude.ai preview blocks them, so this separates hosted from preview.
+    return new Promise(function (resolve) {
+      var img = new Image();
+      var timer = setTimeout(function () { resolve(false); }, 8000);
+      img.onload = function () { clearTimeout(timer); resolve(true); };
+      img.onerror = function () { clearTimeout(timer); resolve(false); };
+      img.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/0/0/0?t=' + Date.now();
+    });
   }
   detectOnline().then(setOnline);
 })();
